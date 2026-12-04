@@ -8,7 +8,7 @@
 import MacControlCenterUI
 import SwiftUI
 
-struct DeviceVolumeView: View {
+struct DeviceVolumeView: View, MacControlCenterMenuItem {
     @ObservedObject var audioDeviceManager: AudioDeviceManager
     @ObservedObject var volumeManager: AudioVolumeManager
     var isSharingActive: Bool = false
@@ -22,49 +22,54 @@ struct DeviceVolumeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             if audioDeviceManager.compatibleDevices.isEmpty {
                 NoDevicesView()
             } else {
-                ForEach(sortedDevices) { device in
-                    DeviceVolumeRowView(
-                        device: device,
-                        volume: Binding(
-                            get: { volumeManager.deviceVolumes[device.id] ?? volumeManager.getDefaultVolume(for: device) },
-                            set: { newValue in
-                                Task {
-                                    await volumeManager.setVolume(for: device.id, volume: newValue)
+                VStack(spacing: 12) {
+                    ForEach(sortedDevices) { device in
+                        DeviceVolumeRowView(
+                            device: device,
+                            batteryLevel: audioDeviceManager.batteryInfo(for: device)?.displayLevel,
+                            volume: Binding(
+                                get: { volumeManager.deviceVolumes[device.id] ?? volumeManager.getDefaultVolume(for: device) },
+                                set: { newValue in
+                                    Task {
+                                        await volumeManager.setVolume(for: device.id, volume: newValue)
+                                    }
                                 }
-                            }
-                        ),
-                        isSelected: Binding(
-                            get: { audioDeviceManager.isDeviceSelected(device.uid) },
-                            set: { newValue in
-                                audioDeviceManager.setDeviceExcluded(device.uid, excluded: !newValue)
+                            ),
+                            isSelected: Binding(
+                                get: { audioDeviceManager.isDeviceSelected(device.uid) },
+                                set: { newValue in
+                                    audioDeviceManager.setDeviceExcluded(device.uid, excluded: !newValue)
+                                    if isSharingActive {
+                                        NotificationCenter.default.postDeviceConfigurationChanged()
+                                    }
+                                }
+                            ),
+                            isMaster: device.uid == masterUID,
+                            onSetMaster: {
+                                var order = sortedDevices.map(\.uid)
+                                order.removeAll { $0 == device.uid }
+                                order.insert(device.uid, at: 0)
+                                audioDeviceManager.saveDeviceOrder(order)
                                 if isSharingActive {
                                     NotificationCenter.default.postDeviceConfigurationChanged()
                                 }
                             }
-                        ),
-                        isMaster: device.uid == masterUID,
-                        onSetMaster: {
-                            var order = sortedDevices.map(\.uid)
-                            order.removeAll { $0 == device.uid }
-                            order.insert(device.uid, at: 0)
-                            audioDeviceManager.saveDeviceOrder(order)
-                            if isSharingActive {
-                                NotificationCenter.default.postDeviceConfigurationChanged()
-                            }
-                        }
-                    )
+                        )
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+
                 if audioDeviceManager.compatibleDevices.count == 1 {
                     MenuCommand("Open Bluetooth Settings...") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .padding(.horizontal, -14)
                 }
             }
         }
@@ -76,6 +81,7 @@ struct DeviceVolumeView: View {
 
 struct DeviceVolumeRowView: View {
     let device: AudioDevice
+    var batteryLevel: Int? = nil
     @Binding var volume: Float
     @Binding var isSelected: Bool
     var isMaster: Bool = false
@@ -112,7 +118,7 @@ struct DeviceVolumeRowView: View {
             }
 
             HStack(spacing: 6) {
-                if let battery = device.batteryInfo?.displayLevel {
+                if let battery = batteryLevel ?? device.batteryInfo?.displayLevel {
                     BatteryLevelView(level: battery)
                 }
 
@@ -193,14 +199,13 @@ struct BatteryLevelView: View {
     }
 }
 
-struct NoDevicesView: View {
+struct NoDevicesView: View, MacControlCenterMenuItem {
     var body: some View {
         MenuCommand("Open Bluetooth Settings...") {
             if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
                 NSWorkspace.shared.open(url)
             }
         }
-        .padding(.horizontal, -14) // avoid unwanted padding
     }
 }
 
@@ -213,6 +218,6 @@ struct NoDevicesView: View {
         volumeManager: volumeManager,
         isSharingActive: false
     )
-    .frame(width: 270)
+    .frame(width: 300)
     .padding()
 }

@@ -42,8 +42,8 @@ struct PairPodsApp: App {
                 audioSharingManager: dependencies.audioSharingManager
             )
         }
-        .menuBarExtraStyle(.window)
         .menuBarExtraAccess(isPresented: $isMenuPresented)
+        .menuBarExtraStyle(.window)
 
         Window("About PairPods", id: "about") {
             AboutView()
@@ -91,7 +91,7 @@ struct ContentView: View {
     }
 
     var body: some View {
-        MacControlCenterMenu(isPresented: $isMenuPresented) {
+        MacControlCenterMenu(isPresented: $isMenuPresented, width: .custom(300)) {
             HStack {
                 Text("Share Audio")
                 Spacer()
@@ -134,6 +134,7 @@ struct ContentView: View {
                 Text("Reconnect")
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
+                    .fixedSize(horizontal: true, vertical: false)
                 Spacer()
                 Picker("", selection: $reconnectTimeout) {
                     Text("Off").tag(0.0)
@@ -143,19 +144,18 @@ struct ContentView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
+                .controlSize(.small)
                 .fixedSize()
             }
             .accessibilityIdentifier("reconnectTimeoutPicker")
 
             LaunchAtLoginMenuToggle()
                 .accessibilityIdentifier("launchAtLoginToggle")
-                .padding(.horizontal, -10)
-                .padding(.vertical, -4)
+                .fullWidthMenuItem(verticalPadding: false)
 
             AutomaticUpdatesToggle()
                 .accessibilityIdentifier("automaticUpdatesToggle")
-                .padding(.horizontal, -10)
-                .padding(.vertical, -4)
+                .fullWidthMenuItem(verticalPadding: false)
 
             Divider()
 
@@ -174,13 +174,11 @@ struct ContentView: View {
                     Text("⌘ A")
                         .foregroundColor(.secondary)
                         .font(.system(size: 13))
-                        .padding(.trailing, -8)
                 }
             }
             .accessibilityIdentifier("aboutButton")
             .keyboardShortcut("a")
-            .padding(.horizontal, -14)
-            .padding(.vertical, -4)
+            .fullWidthMenuItem(verticalPadding: false)
 
             MenuCommand {
                 Task {
@@ -195,13 +193,11 @@ struct ContentView: View {
                     Text("⌘ Q")
                         .foregroundColor(.secondary)
                         .font(.system(size: 13))
-                        .padding(.trailing, -8)
                 }
             }
             .accessibilityIdentifier("quitButton")
             .keyboardShortcut("q")
-            .padding(.horizontal, -14)
-            .padding(.vertical, -4)
+            .fullWidthMenuItem(verticalPadding: false)
         }
         .onAppear {
             Task {
@@ -238,7 +234,7 @@ struct ContentView: View {
         audioVolumeManager: volumeManager,
         isMenuPresented: .constant(true)
     )
-    .frame(maxWidth: 270)
+    .frame(maxWidth: 300)
 }
 
 struct MenuBarIcon: View {
@@ -249,13 +245,16 @@ struct MenuBarIcon: View {
     }
 
     var body: some View {
-        Image(systemName: "airpodspro.chargingcase.wireless.fill")
-            .symbolRenderingMode(.palette)
-            .foregroundStyle(
-                audioSharingManager.isSharingAudio ? Color.blue : Color.primary,
-                audioSharingManager.isSharingAudio ? Color.blue : Color.secondary
-            )
-            .accessibilityIdentifier("menuBarIcon")
+        if audioSharingManager.isSharingAudio {
+            Image(systemName: "airpodspro.chargingcase.wireless.fill")
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(Color.accentColor, Color.primary)
+                .accessibilityIdentifier("menuBarIcon")
+        } else {
+            Image(systemName: "airpodspro.chargingcase.wireless.fill")
+                .symbolRenderingMode(.monochrome)
+                .accessibilityIdentifier("menuBarIcon")
+        }
     }
 }
 

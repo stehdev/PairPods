@@ -16,11 +16,13 @@ enum AudioSharingState: String {
 final class AudioSharingManager: ObservableObject {
     private static let reconnectTimeoutKey = "PairPods.ReconnectTimeout"
     private let audioDeviceManager: AudioDeviceManager
+    private let userDefaults: UserDefaults
+    private let notificationCenter: NotificationCenter
     private var monitoringTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
 
     var reconnectTimeout: TimeInterval {
-        UserDefaults.standard.object(forKey: Self.reconnectTimeoutKey) as? TimeInterval ?? 10.0
+        userDefaults.object(forKey: Self.reconnectTimeoutKey) as? TimeInterval ?? 10.0
     }
 
     var isSharingAudio: Bool {
@@ -35,9 +37,15 @@ final class AudioSharingManager: ObservableObject {
         }
     }
 
-    init(audioDeviceManager: AudioDeviceManager) {
+    init(
+        audioDeviceManager: AudioDeviceManager,
+        userDefaults: UserDefaults = .standard,
+        notificationCenter: NotificationCenter = .default
+    ) {
         logDebug("Initializing AudioSharingManager")
         self.audioDeviceManager = audioDeviceManager
+        self.userDefaults = userDefaults
+        self.notificationCenter = notificationCenter
         setupMonitoring()
     }
 
@@ -51,6 +59,8 @@ final class AudioSharingManager: ObservableObject {
 
     func cleanup() async {
         logInfo("Cleaning up AudioSharingManager")
+        monitoringTask?.cancel()
+        monitoringTask = nil
         reconnectTask?.cancel()
         reconnectTask = nil
     }
@@ -73,14 +83,12 @@ final class AudioSharingManager: ObservableObject {
 
     private func setupMonitoring() {
         logDebug("Setting up audio configuration monitoring")
-        monitoringTask = Task {
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { [weak self] in
-                    for await _ in NotificationCenter.default.notifications(named: .audioDeviceConfigurationChanged) {
-                        logWarning("Audio device configuration changed, handling disconnect")
-                        await self?.handleDeviceDisconnect()
-                    }
-                }
+        let notificationCenter = notificationCenter
+        monitoringTask = Task { [weak self] in
+            for await _ in notificationCenter.notifications(named: .audioDeviceConfigurationChanged) {
+                guard !Task.isCancelled else { break }
+                logWarning("Audio device configuration changed, handling disconnect")
+                await self?.handleDeviceDisconnect()
             }
         }
     }
@@ -91,7 +99,9 @@ final class AudioSharingManager: ObservableObject {
         await stopSharing()
 
         // Check if enough selected devices remain to immediately restart
+        guard !Task.isCancelled else { return }
         await audioDeviceManager.refreshCompatibleDevices()
+        guard !Task.isCancelled else { return }
         if audioDeviceManager.selectedDevices.count >= 2 {
             logInfo("2+ selected devices still available, restarting sharing immediately")
             await startSharing()
@@ -105,19 +115,25 @@ final class AudioSharingManager: ObservableObject {
 
         logInfo("Watching for reconnection of selected devices")
         reconnectTask?.cancel()
-        reconnectTask = Task {
-            let deadline = Date().addingTimeInterval(reconnectTimeout)
+        reconnectTask = Task { [weak self] in
+            guard let initialTimeout = self?.reconnectTimeout else { return }
+            let deadline = Date().addingTimeInterval(initialTimeout)
             while Date() < deadline {
                 guard !Task.isCancelled else {
                     logInfo("Reconnect watch cancelled")
                     return
                 }
 
-                await audioDeviceManager.refreshCompatibleDevices()
-                if audioDeviceManager.selectedDevices.count >= 2 {
-                    logInfo("Enough selected devices reconnected, restarting audio sharing")
-                    await startSharing()
-                    return
+                do {
+                    guard let self else { return }
+                    await self.audioDeviceManager.refreshCompatibleDevices()
+                    guard !Task.isCancelled else { return }
+                    if self.audioDeviceManager.selectedDevices.count >= 2 {
+                        logInfo("Enough selected devices reconnected, restarting audio sharing")
+                        self.reconnectTask = nil
+                        await self.startSharing()
+                        return
+                    }
                 }
 
                 try? await Task.sleep(nanoseconds: 500_000_000)
