@@ -5,92 +5,50 @@
 //  Created by Pawel Wozniak on 24/02/2025.
 //
 
-import Sparkle
 import SwiftUI
 
 struct AboutView: View {
-    @StateObject private var updaterViewModel = UpdaterViewModel()
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
-    private let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "Unknown"
+    private let version = Bundle.main.object(forInfoDictionaryKey: "PairPodsDisplayVersion") as? String ?? "Unknown"
+    #if DEBUG
+        private let configuration = "Debug"
+    #else
+        private let configuration = "Release"
+    #endif
 
     var body: some View {
         VStack(spacing: 16) {
-            // App info section
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 64, height: 64)
                     .accessibilityHidden(true)
-
                 Text("PairPods")
-                    .font(.title)
-                    .bold()
-                Text("Version \(version) (Build \(build))")
-                    .font(.subheadline)
+                    .font(.title.bold())
+                Text("Share audio across headphones")
                     .foregroundStyle(.secondary)
-                Text("Made with ❤️ by Pawel Wozniak")
-                    .font(.subheadline)
             }
 
-            Divider()
-
-            // Links section
-            VStack(alignment: .leading, spacing: 10) {
-                // GitHub Repository
-                Button(action: {
-                    NSWorkspace.shared.open(URL(string: "https://github.com/wozniakpawel/PairPods")!)
-                }, label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.left.forwardslash.chevron.right")
-                            .imageScale(.medium)
-                            .foregroundStyle(.blue)
-                            .frame(width: 20, alignment: .center)
-                        Text("View code on GitHub")
+            VStack(spacing: 4) {
+                Text("Version \(version) · \(configuration)")
+                    .font(.headline)
+                #if DEBUG
+                    if !BuildRevision.value.isEmpty {
+                        Text("Commit \(BuildRevision.value)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
                     }
-                    .frame(width: 200, alignment: .leading)
-                })
-                .buttonStyle(.link)
-
-                // GitHub Sponsor
-                Button(action: {
-                    NSWorkspace.shared.open(URL(string: "https://github.com/sponsors/wozniakpawel")!)
-                }, label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "heart.fill")
-                            .imageScale(.medium)
-                            .foregroundStyle(.pink)
-                            .frame(width: 20, alignment: .center)
-                        Text("Sponsor on GitHub")
-                    }
-                    .frame(width: 200, alignment: .leading)
-                })
-                .buttonStyle(.link)
-
-                // Buy Me a Coffee
-                Button(action: {
-                    NSWorkspace.shared.open(URL(string: "https://www.buymeacoffee.com/wozniakpawel")!)
-                }, label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "cup.and.saucer.fill")
-                            .imageScale(.medium)
-                            .foregroundStyle(.orange)
-                            .frame(width: 20, alignment: .center)
-                        Text("Buy me a coffee")
-                    }
-                    .frame(width: 200, alignment: .leading)
-                })
-                .buttonStyle(.link)
+                #endif
             }
+            .textSelection(.enabled)
 
-            Divider()
+            Link("View this fork on GitHub", destination: URL(string: "https://github.com/stehdev/PairPods")!)
 
-            Button("Check for Updates...") {
-                updaterViewModel.checkForUpdates()
-            }
-            .buttonStyle(.borderedProminent)
+            Text("Based on PairPods by Pawel Wozniak")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
-        .padding(20)
-        .frame(width: 300)
+        .padding(24)
+        .frame(width: 320)
     }
 }

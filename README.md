@@ -1,121 +1,41 @@
 # PairPods
 
-<p align="center">
-  <img src="PairPods/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" width="128" height="128" alt="PairPods Icon">
-</p>
+PairPods plays your Mac’s audio through two or more Bluetooth headphones at once. Open the menu bar app to choose which headphones to include and adjust the volume for each listener.
 
-<p align="center">
-  Share audio between multiple Bluetooth devices on your Mac with a single click
-</p>
+Pawel Wozniak created PairPods and released it under the MIT License. Thank you, Pawel, for building the audio-sharing app that made this fork possible. [Original PairPods project](https://github.com/wozniakpawel/PairPods) · [License](LICENSE)
 
-<p align="center">
-  <img src=".github/showcase.png" width="50%" alt="PairPods App Screenshot">
-</p>
+This fork, maintained at `stehdev/PairPods`, updates the menu for macOS 27 and reads Bluetooth battery levels in the background so a slow battery check won’t delay the headphone list. To use this version, build it from source on your Mac.
 
-<p align="center">
-  <a href="https://pairpods.app">
-    <img src="https://img.shields.io/badge/Website-pairpods.app-blue.svg" alt="PairPods Website">
-  </a>
-  <a href="https://github.com/wozniakpawel/PairPods/actions/workflows/release.yml">
-    <img src="https://github.com/wozniakpawel/PairPods/actions/workflows/release.yml/badge.svg" alt="Build & Release">
-  </a>
-  <a href="https://github.com/sponsors/wozniakpawel">
-    <img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa.svg" alt="Sponsor on GitHub">
-  </a>
-  <a href="https://www.buymeacoffee.com/wozniakpawel">
-    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support-yellow.svg" alt="Buy Me A Coffee">
-  </a>
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License">
-  </a>
-</p>
+## Build and run
 
-## About
+You’ll need a Mac with Xcode installed. The app targets macOS 13.5 or later. This fork has been built and tested with Xcode 27.2 on macOS 27.2.1. You can build it for your own Mac without a paid Apple Developer membership.
 
-PairPods is a macOS menubar app that lets you share audio between multiple Bluetooth devices simultaneously. Whether you're watching a movie with a friend on a train or sharing your favorite music, PairPods makes it easy to create shared listening experiences.
+1. Clone the fork and enter its directory.
 
-## Features
+   ```sh
+   git clone https://github.com/stehdev/PairPods.git
+   cd PairPods
+   ```
 
-- 🎧 Share audio between two or more Bluetooth devices
-- 🎛️ Per-device toggles to choose which devices participate
-- 🎵 Compatible with all macOS-supported Bluetooth audio devices
-- 🔌 Simple plug-and-play interface
-- ⚡️ Quick access from the menubar
-- 🎚️ Adjust volume levels for each device separately
-- 🔄 Auto-reconnect when devices disconnect
-- ⏱️ Configurable auto-reconnect timeout (Off, 5 s, 10 s or 30 s)
-- 🔊 See each device's sample rate to understand audio quality and mismatch
-- 🔋 Battery level display when supported by the device
-- 👑 Set any device as the master clock with one click
-- 🖥️ Native macOS app built with SwiftUI
-- 💯 Completely free and open source
+2. Build a Release copy. Xcode will download the project’s Swift packages on the first build. The signing option below signs the app locally.
 
-## Requirements
+   ```sh
+   xcodebuild -project PairPods.xcodeproj -scheme PairPods \
+     -configuration Release -destination 'platform=macOS' \
+     -derivedDataPath DerivedData -onlyUsePackageVersionsFromResolvedFile \
+     CODE_SIGN_IDENTITY=- build
+   ```
 
-- macOS 13.5 (Ventura) or later
-- Both Apple and Intel silicon are supported
-- Two or more compatible Bluetooth audio devices
+3. Launch the app. Its headphone icon appears in the menu bar.
 
-## Installation
+   ```sh
+   open DerivedData/Build/Products/Release/PairPods.app
+   ```
 
-### Homebrew
+To keep the app in Applications, quit PairPods and copy the built `PairPods.app` there. To update later, run `git pull --ff-only` from the cloned repository, repeat the build, and replace your installed copy. The **About** window shows the version and whether you’re running a Release or Debug build.
 
-To install PairPods with Homebrew, simply run:
+## Share audio
 
-```bash
-brew install --cask pairpods
-```
+Connect at least two Bluetooth headphones to your Mac, open PairPods from the menu bar, select the devices, and turn on **Share Audio**. Use the individual volume sliders to adjust each pair. If a listener disconnects, the **Reconnect** setting controls how long PairPods waits for them to return.
 
-### Updates
-Please note that PairPods uses Sparkle to check for and notify you of new updates automatically. Homebrew does not provide update notifications.
-
-### Manual Installation
-
-1. Download the latest release from the [releases page](https://github.com/wozniakpawel/PairPods/releases)
-2. Double click on the .zip file to unzip it.
-3. Move PairPods.app to your Applications folder
-4. Launch PairPods from your Applications folder
-
-## Usage
-
-1. Connect two or more Bluetooth devices to your Mac
-2. Click on the PairPods menubar icon
-3. Use the checkboxes to select which devices to include
-4. Toggle "Share Audio" to start sharing
-5. Toggle again to stop sharing
-
-## Building from Source
-
-1. Prerequisites:
-   - macOS 15.0 (Sequoia) or later
-   - Xcode 16.0 or later
-
-2. Clone the repository
-```bash
-git clone https://github.com/wozniakpawel/PairPods.git
-```
-
-3. Open PairPods.xcodeproj in Xcode
-
-4. Build and run the project (⌘R)
-
-## Known Limitations
-
-- **Audio pitch shifting between devices with different sample rates**: When two Bluetooth devices have different native sample rates (e.g., 44,100 Hz vs 48,000 Hz), audio may sound pitch-shifted or warped on one device. PairPods now shows each device's sample rate in the menu so you can identify mismatches. If you experience pitch shifting, try using two devices of the same model or brand, as they are more likely to share the same native sample rate. You can also tap the crown icon to set a device as the master clock.
-
-## Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss what you would like to change.
-
-Check out our [Contributing Guidelines](https://github.com/wozniakpawel/PairPods/blob/main/CONTRIBUTING.md) for detailed instructions on how to contribute to the project, including our development workflow and release process.
-
-## Support
-
-If you find PairPods useful, consider supporting its development:
-
-- [GitHub Sponsors](https://github.com/sponsors/wozniakpawel)
-- [Buy Me a Coffee](https://www.buymeacoffee.com/wozniakpawel)
-
-## License
-
-PairPods is MIT licensed. See [LICENSE](LICENSE) for details.
+If audio sounds pitched up or down on one pair, check the sample rates shown in the menu. Devices with matching sample rates generally work best together. The crown icon lets you choose which device supplies the master clock.

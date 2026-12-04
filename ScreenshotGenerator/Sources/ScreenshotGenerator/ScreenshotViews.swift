@@ -199,16 +199,6 @@ struct ScreenshotView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 3)
 
-            // Automatic Updates
-            HStack {
-                Text("Automatic Updates")
-                    .font(.system(size: 13))
-                Spacer()
-                CustomCheckbox(isChecked: true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 3)
-
             Divider()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 4)

@@ -7,7 +7,6 @@
 
 import LaunchAtLogin
 import MacControlCenterUI
-import Sparkle
 import StoreKit
 import SwiftUI
 
@@ -151,10 +150,6 @@ struct ContentView: View {
 
             LaunchAtLoginMenuToggle()
                 .accessibilityIdentifier("launchAtLoginToggle")
-                .fullWidthMenuItem(verticalPadding: false)
-
-            AutomaticUpdatesToggle()
-                .accessibilityIdentifier("automaticUpdatesToggle")
                 .fullWidthMenuItem(verticalPadding: false)
 
             Divider()

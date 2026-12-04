@@ -1,0 +1,5 @@
+// Set the release date and its daily sequence before archiving.
+// Increase CURRENT_PROJECT_VERSION for each distributed build.
+MARKETING_VERSION = 2026.12.04
+PAIRPODS_DAILY_SEQUENCE = 1
+CURRENT_PROJECT_VERSION = 11
