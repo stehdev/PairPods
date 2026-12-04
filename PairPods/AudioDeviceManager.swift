@@ -42,10 +42,14 @@ final class AudioDeviceManager: ObservableObject {
     private var volumeListenerDeviceIDs: [AudioDeviceID] = []
     private var initTask: Task<Void, Never>?
     private var volumeListenerTask: Task<Void, Never>?
+    private var batteryRefreshTask: Task<Void, Never>?
     private let shouldShowAlerts: Bool
     private let audioSystem: AudioSystemQuerying & AudioSystemCommanding
+    private let batteryQuerying: BluetoothBatteryQuerying
+    private let userDefaults: UserDefaults
 
     @Published private(set) var compatibleDevices: [AudioDevice] = []
+    @Published private(set) var batteryInfoByUID: [String: BatteryInfo] = [:]
     @Published var excludedDeviceUIDs: Set<String> = []
 
     var sharedDeviceUIDs: [String]? {
@@ -57,13 +61,25 @@ final class AudioDeviceManager: ObservableObject {
     }
 
     convenience init(shouldShowAlerts: Bool = true) {
-        self.init(audioSystem: CoreAudioSystem(), shouldShowAlerts: shouldShowAlerts)
+        self.init(
+            audioSystem: CoreAudioSystem(),
+            batteryQuerying: IOBluetoothBatteryProvider(),
+            userDefaults: .standard,
+            shouldShowAlerts: shouldShowAlerts
+        )
     }
 
-    init(audioSystem: AudioSystemQuerying & AudioSystemCommanding, shouldShowAlerts: Bool = true) {
+    init(
+        audioSystem: AudioSystemQuerying & AudioSystemCommanding,
+        batteryQuerying: BluetoothBatteryQuerying = IOBluetoothBatteryProvider(),
+        userDefaults: UserDefaults = .standard,
+        shouldShowAlerts: Bool = true
+    ) {
         self.audioSystem = audioSystem
+        self.batteryQuerying = batteryQuerying
+        self.userDefaults = userDefaults
         self.shouldShowAlerts = shouldShowAlerts
-        excludedDeviceUIDs = Self.loadExcludedDeviceUIDs()
+        excludedDeviceUIDs = Self.loadExcludedDeviceUIDs(from: userDefaults)
         logDebug("Initializing AudioDeviceManager")
         setupAudioDeviceMonitoring()
         initTask = Task {
@@ -87,25 +103,25 @@ final class AudioDeviceManager: ObservableObject {
         !excludedDeviceUIDs.contains(uid)
     }
 
-    private static func loadExcludedDeviceUIDs() -> Set<String> {
-        let array = UserDefaults.standard.stringArray(forKey: excludedDeviceUIDsKey) ?? []
+    private static func loadExcludedDeviceUIDs(from userDefaults: UserDefaults) -> Set<String> {
+        let array = userDefaults.stringArray(forKey: excludedDeviceUIDsKey) ?? []
         return Set(array)
     }
 
     private func saveExcludedDeviceUIDs() {
-        UserDefaults.standard.set(Array(excludedDeviceUIDs), forKey: Self.excludedDeviceUIDsKey)
+        userDefaults.set(Array(excludedDeviceUIDs), forKey: Self.excludedDeviceUIDsKey)
     }
 
     // MARK: - Device Order
 
     func saveDeviceOrder(_ uids: [String]) {
-        UserDefaults.standard.set(uids, forKey: Self.deviceOrderKey)
+        userDefaults.set(uids, forKey: Self.deviceOrderKey)
         objectWillChange.send()
         logDebug("Saved device order: \(uids)")
     }
 
     func loadDeviceOrder() -> [String] {
-        UserDefaults.standard.stringArray(forKey: Self.deviceOrderKey) ?? []
+        userDefaults.stringArray(forKey: Self.deviceOrderKey) ?? []
     }
 
     /// Returns the UID of the device that would be master clock for the given devices,
@@ -126,6 +142,8 @@ final class AudioDeviceManager: ObservableObject {
         logInfo("Cleaning up AudioDeviceManager")
         initTask?.cancel()
         volumeListenerTask?.cancel()
+        batteryRefreshTask?.cancel()
+        batteryRefreshTask = nil
         await removeMultiOutputDevice()
         removePropertyListener()
     }
@@ -252,14 +270,41 @@ final class AudioDeviceManager: ObservableObject {
         }
     }
 
+    func batteryInfo(for device: AudioDevice) -> BatteryInfo? {
+        batteryInfoByUID[device.uid] ?? device.batteryInfo
+    }
+
     /// Method to refresh the list of compatible devices
     func refreshCompatibleDevices() async {
         do {
             let devices = try await audioSystem.fetchAllAudioDevices()
+            guard !Task.isCancelled else { return }
             compatibleDevices = devices.filter(\.isCompatibleOutputDevice)
+            let activeUIDs = Set(compatibleDevices.map(\.uid))
+            batteryInfoByUID = batteryInfoByUID.filter { activeUIDs.contains($0.key) }
+            scheduleBatteryRefresh(for: compatibleDevices)
             logInfo("Found \(compatibleDevices.count) compatible audio devices")
         } catch {
             logError("Failed to refresh compatible devices", error: .systemError(error))
+        }
+    }
+
+    private func scheduleBatteryRefresh(for devices: [AudioDevice]) {
+        batteryRefreshTask?.cancel()
+        batteryRefreshTask = nil
+
+        guard !devices.isEmpty else { return }
+
+        let uids = devices.map(\.uid)
+        let batteryQuerying = batteryQuerying
+        batteryRefreshTask = Task { [weak self] in
+            let fetched = await batteryQuerying.fetchBatteryLevels(forDeviceUIDs: uids)
+            guard !Task.isCancelled, let self, !fetched.isEmpty else { return }
+
+            let activeUIDs = Set(self.compatibleDevices.map(\.uid))
+            for (uid, info) in fetched where activeUIDs.contains(uid) {
+                self.batteryInfoByUID[uid] = info
+            }
         }
     }
 

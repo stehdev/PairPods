@@ -10,16 +10,24 @@ import Testing
 struct AudioSharingManagerTests {
     private static let timeoutKey = "PairPods.ReconnectTimeout"
 
-    init() {
-        UserDefaults.standard.removeObject(forKey: Self.timeoutKey)
-    }
-
     @MainActor private func makeManagerAndMock() -> (AudioSharingManager, MockAudioSystem, AudioDeviceManager) {
-        UserDefaults.standard.removeObject(forKey: "excludedDeviceUIDs")
-        UserDefaults.standard.set(0.5, forKey: Self.timeoutKey)
+        let suiteName = "PairPodsTests.Sharing.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defaults.set(0.5, forKey: Self.timeoutKey)
         let mock = MockAudioSystem()
-        let deviceManager = AudioDeviceManager(audioSystem: mock, shouldShowAlerts: false)
-        let sharingManager = AudioSharingManager(audioDeviceManager: deviceManager)
+        let batteryProvider = MockBluetoothBatteryProvider()
+        let deviceManager = AudioDeviceManager(
+            audioSystem: mock,
+            batteryQuerying: batteryProvider,
+            userDefaults: defaults,
+            shouldShowAlerts: false
+        )
+        let sharingManager = AudioSharingManager(
+            audioDeviceManager: deviceManager,
+            userDefaults: defaults,
+            notificationCenter: NotificationCenter()
+        )
         return (sharingManager, mock, deviceManager)
     }
 
@@ -147,5 +155,77 @@ struct AudioSharingManagerTests {
 
         // restoreOutputDevice should have called setDefaultOutput
         #expect(mock.setDefaultOutputCalls.count > callsBefore)
+    }
+
+    @Test("AudioSharingManager deallocates cleanly without monitoringTask retain cycle")
+    @MainActor func deallocatesCleanly() async throws {
+        let suiteName = "PairPodsTests.Dealloc.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        weak var weakSharingManager: AudioSharingManager?
+        let mock = MockAudioSystem()
+        let batteryProvider = MockBluetoothBatteryProvider()
+        let notifications = NotificationCenter()
+        let deviceManager = AudioDeviceManager(
+            audioSystem: mock,
+            batteryQuerying: batteryProvider,
+            userDefaults: defaults,
+            shouldShowAlerts: false
+        )
+
+        do {
+            let sharingManager = AudioSharingManager(
+                audioDeviceManager: deviceManager,
+                userDefaults: defaults,
+                notificationCenter: notifications
+            )
+            weakSharingManager = sharingManager
+            #expect(weakSharingManager != nil)
+        }
+
+        // Allow any cancelled task cleanup to settle
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(weakSharingManager == nil)
+        await deviceManager.cleanup()
+    }
+
+    @Test("cleanup cancels monitoringTask so configuration changes do not trigger disconnect")
+    @MainActor func cleanupCancelsMonitoringTask() async throws {
+        let suiteName = "PairPodsTests.Cleanup.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let mock = MockAudioSystem()
+        let batteryProvider = MockBluetoothBatteryProvider()
+        let notifications = NotificationCenter()
+        let deviceManager = AudioDeviceManager(
+            audioSystem: mock,
+            batteryQuerying: batteryProvider,
+            userDefaults: defaults,
+            shouldShowAlerts: false
+        )
+        let sharingManager = AudioSharingManager(
+            audioDeviceManager: deviceManager,
+            userDefaults: defaults,
+            notificationCenter: notifications
+        )
+
+        let bt1 = AudioDeviceFixtures.bluetoothDevice(id: 1, uid: "bt1", sampleRate: 48000)
+        let bt2 = AudioDeviceFixtures.bluetoothDevice(id: 2, uid: "bt2", sampleRate: 48000)
+        mock.devicesToReturn = [bt1, bt2]
+        mock.createAggregateResult = .success(999)
+
+        await sharingManager.startSharing()
+        #expect(sharingManager.state == .active)
+
+        await sharingManager.cleanup()
+        mock.devicesToReturn = []
+        notifications.postDeviceConfigurationChanged()
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(sharingManager.state == .active)
+        await sharingManager.stopSharing()
+        await deviceManager.cleanup()
     }
 }

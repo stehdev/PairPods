@@ -5,14 +5,12 @@
 //  Created by m6511 on 21.04.2025.
 //
 
+import MacControlCenterUI
 import SwiftUI
 
-struct MenuToggleItem<Label: View>: View {
+struct MenuToggleItem<Label: View>: View, MacControlCenterMenuItem {
     @Binding var isOn: Bool
     let label: () -> Label
-
-    @State private var isHovered = false
-    @Environment(\.colorScheme) private var colorScheme
 
     init(isOn: Binding<Bool>, @ViewBuilder label: @escaping () -> Label) {
         _isOn = isOn
@@ -20,12 +18,10 @@ struct MenuToggleItem<Label: View>: View {
     }
 
     var body: some View {
-        Button(action: { isOn.toggle() }) {
-            ZStack {
-                if isHovered {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(hoverBackgroundColor)
-                }
+        HighlightingMenuItem(height: .standardTextOnly) {
+            Button {
+                isOn.toggle()
+            } label: {
                 HStack {
                     label()
                         .foregroundColor(.primary)
@@ -35,22 +31,11 @@ struct MenuToggleItem<Label: View>: View {
                         .toggleStyle(.checkbox)
                         .allowsHitTesting(false)
                 }
-                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             }
-            .frame(height: 24)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .focusable(false)
-        .onHover { hovering in
-            isHovered = hovering
-        }
-    }
-
-    private var hoverBackgroundColor: Color {
-        if colorScheme == .dark {
-            Color(white: 0.9, opacity: 0.2)
-        } else {
-            Color(white: 0.5, opacity: 0.2)
+            .buttonStyle(.plain)
+            .focusable(false)
         }
     }
 }

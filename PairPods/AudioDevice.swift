@@ -333,7 +333,7 @@ extension AudioObjectID {
 
 // MARK: - Battery Info Model
 
-struct BatteryInfo: Equatable {
+struct BatteryInfo: Equatable, Sendable {
     let left: Int?
     let right: Int?
     let case_: Int?
@@ -348,9 +348,210 @@ struct BatteryInfo: Equatable {
     }
 }
 
+// MARK: - Bluetooth Battery Querying
+
+protocol BluetoothBatteryQuerying: Sendable {
+    func fetchBatteryLevels(forDeviceUIDs uids: [String]) async -> [String: BatteryInfo]
+}
+
+struct IOBluetoothBatteryProvider: BluetoothBatteryQuerying {
+    typealias SyncFetcher = @Sendable ([String]) -> [String: BatteryInfo]
+
+    struct BluetoothBatteryReading: Sendable {
+        let address: String?
+        let name: String?
+        let isConnected: Bool
+        let left: Int?
+        let right: Int?
+        let case_: Int?
+        let single: Int?
+    }
+
+    private static let defaultQueue = DispatchQueue(
+        label: "com.wozniakpawel.PairPods.bluetoothBattery",
+        qos: .utility
+    )
+
+    private let queue: DispatchQueue
+    private let timeout: Duration
+    private let syncFetcher: SyncFetcher
+
+    init(
+        timeout: Duration = .seconds(5),
+        queue: DispatchQueue = IOBluetoothBatteryProvider.defaultQueue,
+        syncFetcher: @escaping SyncFetcher = IOBluetoothBatteryProvider.queryPairedBluetoothDevices
+    ) {
+        self.timeout = timeout
+        self.queue = queue
+        self.syncFetcher = syncFetcher
+    }
+
+    func fetchBatteryLevels(forDeviceUIDs uids: [String]) async -> [String: BatteryInfo] {
+        guard !uids.isEmpty, !Task.isCancelled else { return [:] }
+
+        let gate = ContinuationGate<[String: BatteryInfo]>()
+        let syncFetcher = self.syncFetcher
+        let queue = self.queue
+        let timeout = self.timeout
+
+        let timeoutTask = Task {
+            try? await Task.sleep(for: timeout)
+            gate.complete(with: [:])
+        }
+        defer { timeoutTask.cancel() }
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if gate.setContinuation(continuation) {
+                    queue.async {
+                        guard !gate.hasCompleted else { return }
+                        let result = syncFetcher(uids)
+                        gate.complete(with: result)
+                    }
+                }
+            }
+        } onCancel: {
+            gate.complete(with: [:])
+        }
+    }
+
+    static func macAddress(fromDeviceUID uid: String) -> String {
+        uid.components(separatedBy: ":").first ?? uid
+    }
+
+    static func parseBatteryInfo(left: Int?, right: Int?, case_: Int?, single: Int?) -> BatteryInfo? {
+        let normalizedLeft = left.flatMap { $0 > 0 ? $0 : nil }
+        let normalizedRight = right.flatMap { $0 > 0 ? $0 : nil }
+        let normalizedCase = case_.flatMap { $0 > 0 ? $0 : nil }
+        let normalizedSingle = single.flatMap { $0 > 0 ? $0 : nil }
+
+        let info = BatteryInfo(
+            left: normalizedLeft,
+            right: normalizedRight,
+            case_: normalizedCase,
+            single: normalizedSingle
+        )
+        return info.displayLevel != nil ? info : nil
+    }
+
+    static func matchBatteryLevels(
+        forDeviceUIDs uids: [String],
+        readings: [BluetoothBatteryReading]
+    ) -> [String: BatteryInfo] {
+        var results: [String: BatteryInfo] = [:]
+        for uid in uids {
+            let mac = macAddress(fromDeviceUID: uid)
+            guard let reading = readings.first(where: { reading in
+                guard let address = reading.address,
+                      reading.isConnected,
+                      address.caseInsensitiveCompare(mac) == .orderedSame
+                else { return false }
+                return true
+            }) else {
+                logDebug("No paired Bluetooth device matched MAC \(mac)")
+                continue
+            }
+
+            if let info = parseBatteryInfo(
+                left: reading.left,
+                right: reading.right,
+                case_: reading.case_,
+                single: reading.single
+            ) {
+                logDebug("Battery for \(reading.name ?? mac): L=\(info.left ?? -1) R=\(info.right ?? -1) C=\(info.case_ ?? -1) S=\(info.single ?? -1)")
+                results[uid] = info
+            } else {
+                logDebug("Battery query matched \(reading.name ?? mac) but no levels reported")
+            }
+        }
+        return results
+    }
+
+    @Sendable
+    static func queryPairedBluetoothDevices(forDeviceUIDs uids: [String]) -> [String: BatteryInfo] {
+        guard !uids.isEmpty else { return [:] }
+        guard let pairedDevices = IOBluetoothDevice.pairedDevices() else {
+            logDebug("IOBluetoothDevice.pairedDevices() returned nil")
+            return [:]
+        }
+
+        let readings: [BluetoothBatteryReading] = pairedDevices.compactMap { item in
+            guard let device = item as? IOBluetoothDevice else { return nil }
+            let connected = device.isConnected()
+
+            func batteryValue(_ key: String) -> Int? {
+                guard connected,
+                      device.responds(to: NSSelectorFromString(key)),
+                      let val = device.value(forKey: key) as? Int
+                else { return nil }
+                return val
+            }
+
+            return BluetoothBatteryReading(
+                address: device.addressString,
+                name: device.name,
+                isConnected: connected,
+                left: batteryValue("batteryPercentLeft"),
+                right: batteryValue("batteryPercentRight"),
+                case_: batteryValue("batteryPercentCase"),
+                single: batteryValue("batteryPercentSingle")
+            )
+        }
+
+        return matchBatteryLevels(forDeviceUIDs: uids, readings: readings)
+    }
+}
+
+private final class ContinuationGate<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var pendingValue: Value?
+    private var isCompleted = false
+
+    var hasCompleted: Bool {
+        lock.withLock { isCompleted }
+    }
+
+    @discardableResult
+    func setContinuation(_ continuation: CheckedContinuation<Value, Never>) -> Bool {
+        var completedValue: Value?
+        lock.lock()
+        if isCompleted {
+            completedValue = pendingValue
+            pendingValue = nil
+        } else {
+            self.continuation = continuation
+        }
+        lock.unlock()
+
+        if let completedValue {
+            continuation.resume(returning: completedValue)
+            return false
+        }
+        return true
+    }
+
+    func complete(with value: Value) {
+        var continuationToResume: CheckedContinuation<Value, Never>?
+        lock.lock()
+        if !isCompleted {
+            isCompleted = true
+            if let continuation {
+                continuationToResume = continuation
+                self.continuation = nil
+            } else {
+                pendingValue = value
+            }
+        }
+        lock.unlock()
+
+        continuationToResume?.resume(returning: value)
+    }
+}
+
 // MARK: - AudioDevice Model
 
-struct AudioDevice: Identifiable {
+struct AudioDevice: Identifiable, Sendable {
     let id: AudioDeviceID
     let uid: String
     let name: String
@@ -374,7 +575,7 @@ struct AudioDevice: Identifiable {
         self.batteryInfo = batteryInfo
     }
 
-    init?(deviceID: AudioDeviceID) async {
+    init?(deviceID: AudioDeviceID) {
         id = deviceID
         guard let uid = deviceID.getStringProperty(selector: kAudioDevicePropertyDeviceUID),
               let name = deviceID.getStringProperty(selector: kAudioDevicePropertyDeviceNameCFString),
@@ -391,63 +592,9 @@ struct AudioDevice: Identifiable {
         let streamConfiguration = deviceID.getStreamConfiguration(scope: kAudioObjectPropertyScopeOutput)
         isOutputDevice = streamConfiguration?.mNumberBuffers ?? 0 > 0
         self.sampleRate = sampleRate
-        if transportType == kAudioDeviceTransportTypeBluetooth ||
-            transportType == kAudioDeviceTransportTypeBluetoothLE
-        {
-            batteryInfo = AudioDevice.queryBatteryFromBluetooth(forDeviceUID: uid)
-        } else {
-            batteryInfo = nil
-        }
+        batteryInfo = nil
 
         logDebug("Initialized AudioDevice: \(name) (ID: \(deviceID))")
-    }
-
-    // MARK: - Battery Level Query
-
-    /// Query battery info for a Bluetooth device by matching its MAC address.
-    /// Extracts the MAC from the CoreAudio device UID (format: "XX-XX-XX-XX-XX-XX:output")
-    /// and matches it against paired IOBluetoothDevice entries.
-    static func queryBatteryFromBluetooth(forDeviceUID uid: String) -> BatteryInfo? {
-        // Extract MAC address from CoreAudio UID (e.g., "20-F4-D4-49-C9-47:output" -> "20-F4-D4-49-C9-47")
-        let mac = uid.components(separatedBy: ":").first ?? uid
-
-        guard let pairedDevices = IOBluetoothDevice.pairedDevices() else {
-            logDebug("IOBluetoothDevice.pairedDevices() returned nil")
-            return nil
-        }
-
-        for case let device as IOBluetoothDevice in pairedDevices {
-            guard let address = device.addressString,
-                  address.caseInsensitiveCompare(mac) == .orderedSame,
-                  device.isConnected()
-            else { continue }
-
-            func batteryValue(_ key: String) -> Int? {
-                guard device.responds(to: NSSelectorFromString(key)),
-                      let val = device.value(forKey: key) as? Int,
-                      val > 0 // 0 means "not reporting"
-                else { return nil }
-                return val
-            }
-
-            let info = BatteryInfo(
-                left: batteryValue("batteryPercentLeft"),
-                right: batteryValue("batteryPercentRight"),
-                case_: batteryValue("batteryPercentCase"),
-                single: batteryValue("batteryPercentSingle")
-            )
-
-            if info.displayLevel != nil {
-                logDebug("Battery for \(device.name ?? mac): L=\(info.left ?? -1) R=\(info.right ?? -1) C=\(info.case_ ?? -1) S=\(info.single ?? -1)")
-                return info
-            }
-
-            logDebug("Battery query matched \(device.name ?? mac) but no levels reported")
-            return nil
-        }
-
-        logDebug("No paired Bluetooth device matched MAC \(mac)")
-        return nil
     }
 }
 

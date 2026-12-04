@@ -17,12 +17,18 @@ struct AboutView: View {
         VStack(spacing: 16) {
             // App info section
             VStack(spacing: 8) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 64, height: 64)
+                    .accessibilityHidden(true)
+
                 Text("PairPods")
                     .font(.title)
                     .bold()
                 Text("Version \(version) (Build \(build))")
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                 Text("Made with ❤️ by Pawel Wozniak")
                     .font(.subheadline)
             }
@@ -30,18 +36,19 @@ struct AboutView: View {
             Divider()
 
             // Links section
-            VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
                 // GitHub Repository
                 Button(action: {
                     NSWorkspace.shared.open(URL(string: "https://github.com/wozniakpawel/PairPods")!)
                 }, label: {
-                    HStack {
+                    HStack(spacing: 8) {
                         Image(systemName: "chevron.left.forwardslash.chevron.right")
-                            .imageScale(.large)
-                            .foregroundColor(.blue)
+                            .imageScale(.medium)
+                            .foregroundStyle(.blue)
+                            .frame(width: 20, alignment: .center)
                         Text("View code on GitHub")
                     }
-                    .frame(maxWidth: 200)
+                    .frame(width: 200, alignment: .leading)
                 })
                 .buttonStyle(.link)
 
@@ -49,13 +56,14 @@ struct AboutView: View {
                 Button(action: {
                     NSWorkspace.shared.open(URL(string: "https://github.com/sponsors/wozniakpawel")!)
                 }, label: {
-                    HStack {
+                    HStack(spacing: 8) {
                         Image(systemName: "heart.fill")
-                            .imageScale(.large)
-                            .foregroundColor(.pink)
+                            .imageScale(.medium)
+                            .foregroundStyle(.pink)
+                            .frame(width: 20, alignment: .center)
                         Text("Sponsor on GitHub")
                     }
-                    .frame(maxWidth: 200)
+                    .frame(width: 200, alignment: .leading)
                 })
                 .buttonStyle(.link)
 
@@ -63,12 +71,14 @@ struct AboutView: View {
                 Button(action: {
                     NSWorkspace.shared.open(URL(string: "https://www.buymeacoffee.com/wozniakpawel")!)
                 }, label: {
-                    HStack {
-                        Text("☕")
-                            .font(.title2)
+                    HStack(spacing: 8) {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .imageScale(.medium)
+                            .foregroundStyle(.orange)
+                            .frame(width: 20, alignment: .center)
                         Text("Buy me a coffee")
                     }
-                    .frame(maxWidth: 200)
+                    .frame(width: 200, alignment: .leading)
                 })
                 .buttonStyle(.link)
             }

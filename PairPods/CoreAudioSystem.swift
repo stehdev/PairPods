@@ -12,7 +12,7 @@ struct CoreAudioSystem: AudioSystemQuerying, AudioSystemCommanding {
         return await withTaskGroup(of: AudioDevice?.self) { group in
             for deviceID in deviceIDs {
                 group.addTask {
-                    await AudioDevice(deviceID: deviceID)
+                    AudioDevice(deviceID: deviceID)
                 }
             }
             var devices: [AudioDevice] = []
@@ -29,7 +29,7 @@ struct CoreAudioSystem: AudioSystemQuerying, AudioSystemCommanding {
         guard let defaultDeviceID = findDefaultAudioDeviceID() else {
             return (nil, nil)
         }
-        let device = await AudioDevice(deviceID: defaultDeviceID)
+        let device = AudioDevice(deviceID: defaultDeviceID)
         return (device, defaultDeviceID)
     }
 
@@ -40,14 +40,19 @@ struct CoreAudioSystem: AudioSystemQuerying, AudioSystemCommanding {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var uid = deviceUID as CFString
+        let cfUID = deviceUID as CFString
+        var unmanagedUID = Unmanaged.passUnretained(cfUID)
         var deviceID = AudioDeviceID(0)
         var propSize = UInt32(MemoryLayout<AudioDeviceID>.size)
-        let status = AudioObjectGetPropertyData(
-            systemObject, &address,
-            UInt32(MemoryLayout<CFString>.size), &uid,
-            &propSize, &deviceID
-        )
+        let status = withExtendedLifetime(cfUID) {
+            withUnsafePointer(to: &unmanagedUID) { uidPtr in
+                AudioObjectGetPropertyData(
+                    systemObject, &address,
+                    UInt32(MemoryLayout<Unmanaged<CFString>>.size), uidPtr,
+                    &propSize, &deviceID
+                )
+            }
+        }
         guard status == noErr, deviceID != kAudioObjectUnknown else { return nil }
         return deviceID
     }

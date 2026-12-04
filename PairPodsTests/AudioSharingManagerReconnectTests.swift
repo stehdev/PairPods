@@ -10,17 +10,27 @@ import Testing
 struct AudioSharingManagerReconnectTests {
     private static let timeoutKey = "PairPods.ReconnectTimeout"
 
-    init() {
-        UserDefaults.standard.removeObject(forKey: Self.timeoutKey)
-    }
-
     @Test("Disconnect stops sharing and attempts reconnection")
     @MainActor func disconnectStopsSharingAndReconnects() async throws {
-        defer { UserDefaults.standard.removeObject(forKey: Self.timeoutKey) }
-        UserDefaults.standard.set(1.0, forKey: Self.timeoutKey)
+        let suiteName = "PairPodsTests.Reconnect1.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(1.0, forKey: Self.timeoutKey)
+
+        let notifications = NotificationCenter()
         let mock = MockAudioSystem()
-        let deviceManager = AudioDeviceManager(audioSystem: mock, shouldShowAlerts: false)
-        let sharingManager = AudioSharingManager(audioDeviceManager: deviceManager)
+        let batteryProvider = MockBluetoothBatteryProvider()
+        let deviceManager = AudioDeviceManager(
+            audioSystem: mock,
+            batteryQuerying: batteryProvider,
+            userDefaults: defaults,
+            shouldShowAlerts: false
+        )
+        let sharingManager = AudioSharingManager(
+            audioDeviceManager: deviceManager,
+            userDefaults: defaults,
+            notificationCenter: notifications
+        )
 
         let bt1 = AudioDeviceFixtures.bluetoothDevice(id: 1, uid: "bt1", sampleRate: 48000)
         let bt2 = AudioDeviceFixtures.bluetoothDevice(id: 2, uid: "bt2", sampleRate: 48000)
@@ -31,7 +41,7 @@ struct AudioSharingManagerReconnectTests {
         #expect(sharingManager.state == .active)
 
         // Simulate device disconnect by posting notification
-        NotificationCenter.default.postDeviceConfigurationChanged()
+        notifications.postDeviceConfigurationChanged()
 
         // Give time for the notification to be processed
         try await Task.sleep(nanoseconds: 200_000_000)
@@ -40,15 +50,32 @@ struct AudioSharingManagerReconnectTests {
         // (It may be inactive waiting for reconnection, or active if reconnection succeeded)
         let currentState = sharingManager.state
         #expect(currentState == .inactive || currentState == .active)
+
+        await sharingManager.cleanup()
+        await deviceManager.cleanup()
     }
 
     @Test("Reconnection gives up after timeout when devices don't reappear")
     @MainActor func reconnectionGivesUpAfterTimeout() async throws {
-        defer { UserDefaults.standard.removeObject(forKey: Self.timeoutKey) }
-        UserDefaults.standard.set(0.3, forKey: Self.timeoutKey)
+        let suiteName = "PairPodsTests.Reconnect2.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(0.3, forKey: Self.timeoutKey)
+
+        let notifications = NotificationCenter()
         let mock = MockAudioSystem()
-        let deviceManager = AudioDeviceManager(audioSystem: mock, shouldShowAlerts: false)
-        let sharingManager = AudioSharingManager(audioDeviceManager: deviceManager)
+        let batteryProvider = MockBluetoothBatteryProvider()
+        let deviceManager = AudioDeviceManager(
+            audioSystem: mock,
+            batteryQuerying: batteryProvider,
+            userDefaults: defaults,
+            shouldShowAlerts: false
+        )
+        let sharingManager = AudioSharingManager(
+            audioDeviceManager: deviceManager,
+            userDefaults: defaults,
+            notificationCenter: notifications
+        )
 
         let bt1 = AudioDeviceFixtures.bluetoothDevice(id: 1, uid: "bt1", sampleRate: 48000)
         let bt2 = AudioDeviceFixtures.bluetoothDevice(id: 2, uid: "bt2", sampleRate: 48000)
@@ -62,11 +89,14 @@ struct AudioSharingManagerReconnectTests {
         mock.devicesToReturn = []
 
         // Simulate disconnect
-        NotificationCenter.default.postDeviceConfigurationChanged()
+        notifications.postDeviceConfigurationChanged()
 
         // Wait for disconnect processing + timeout
         try await Task.sleep(nanoseconds: 800_000_000)
 
         #expect(sharingManager.state == .inactive)
+
+        await sharingManager.cleanup()
+        await deviceManager.cleanup()
     }
 }
