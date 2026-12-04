@@ -13,16 +13,8 @@
 			</dict>
 		</dict>
 	</dict>
-    <key>SUFeedURL</key>
-    <string>https://raw.githubusercontent.com/wozniakpawel/PairPods/main/Sparkle/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>5SiseWpgRKR7ZIt6fZetyzimwqdd6uJyT9TxyZyL7bc=</string>
-    <key>SUEnableAutomaticChecks</key>
-    <true/>
-    <key>SUEnableSystemAppCheck</key>
-    <true/>
-    <key>SUEnableInstallerLauncherService</key>
-    <true/>
+	<key>PairPodsDisplayVersion</key>
+	<string>$(MARKETING_VERSION).$(PAIRPODS_DAILY_SEQUENCE)</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>PairPods needs Bluetooth access to read battery levels from your connected audio devices.</string>
 </dict>

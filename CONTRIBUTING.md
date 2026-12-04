@@ -116,9 +116,7 @@ git merge develop
    git pull
    ```
 
-2. Update version and build number in Xcode:
-   - Increment "Version" (CFBundleShortVersionString)
-   - Increment "Build" (CFBundleVersion)
+2. Before archiving, edit `Configs/Version.xcconfig`. Set `MARKETING_VERSION` to the release date (YYYY.MM.DD), set the daily sequence to 1 for a new date or increment it for another release that day, and increment `CURRENT_PROJECT_VERSION`. Use the full display version (for example, `2026.12.04.1`) in the changelog and release tag.
 
 3. Update `CHANGELOG.md`:
    - Add new version number and release date
